@@ -256,4 +256,73 @@ void quantizeMFCC(
     }
 }
 
+bool processAudio(
+    const int16_t* audio,
+    int8_t* output,
+    float inputScale,
+    int inputZeroPoint,
+    float* rawMFCC,
+    float* normalizedMFCC
+) {
+    if (
+        audio == nullptr ||
+        output == nullptr ||
+        !isfinite(inputScale) ||
+        inputScale <= 0.0f
+    ) {
+        return false;
+    }
+
+    static float frame[FRAME_LENGTH];
+    static float real[FFT_SIZE];
+    static float imag[FFT_SIZE];
+    static float power[FFT_BINS];
+    static float mfcc[NUM_MFCC];
+
+    for (int f = 0; f < NUM_FRAMES; f++) {
+
+        if (!extractFrame(audio, f, frame)) {
+            return false;
+        }
+
+        applyHannWindow(frame);
+
+        computeFFT(frame, real, imag);
+
+        computePowerSpectrum(real, imag, power);
+
+        extractMFCC(power, mfcc);
+
+        int offset = f * NUM_MFCC;
+
+        if (rawMFCC != nullptr) {
+            for (int i = 0; i < NUM_MFCC; i++) {
+                rawMFCC[offset + i] = mfcc[i];
+            }
+        }
+
+        normalizeMFCC(mfcc);
+
+        for (int i = 0; i < NUM_MFCC; i++) {
+
+            if (!isfinite(mfcc[i])) {
+                return false;
+            }
+
+            if (normalizedMFCC != nullptr) {
+                normalizedMFCC[offset + i] = mfcc[i];
+            }
+        }
+
+        quantizeMFCC(
+            mfcc,
+            output + offset,
+            inputScale,
+            inputZeroPoint
+        );
+    }
+
+    return true;
+}
+
 }

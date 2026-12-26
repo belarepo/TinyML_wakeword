@@ -59,4 +59,13 @@ void quantizeMFCC(
     int zeroPoint
 );
 
+bool processAudio(
+    const int16_t* audio,
+    int8_t* output,
+    float inputScale,
+    int inputZeroPoint,
+    float* rawMFCC = nullptr,
+    float* normalizedMFCC = nullptr
+);
+
 }
