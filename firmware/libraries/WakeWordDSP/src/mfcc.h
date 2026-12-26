@@ -34,4 +34,14 @@ void computeMelEnergies(
 
 void computeLogMel(float* mel);
 
+void computeDCT(
+    const float* logMel,
+    float* mfcc
+);
+
+void extractMFCC(
+    const float* power,
+    float* mfcc
+);
+
 }

@@ -182,4 +182,32 @@ void computeLogMel(float* mel) {
     }
 }
 
+void computeDCT(
+    const float* logMel,
+    float* mfcc
+) {
+    for (int k = 0; k < NUM_MFCC; k++) {
+
+        float sum = 0.0f;
+
+        for (int m = 0; m < NUM_MEL_FILTERS; m++) {
+            sum += DCT_MATRIX[k][m] * logMel[m];
+        }
+
+        mfcc[k] = sum;
+    }
+}
+
+
+void extractMFCC(
+    const float* power,
+    float* mfcc
+) {
+    float mel[NUM_MEL_FILTERS];
+
+    computeMelEnergies(power, mel);
+    computeLogMel(mel);
+    computeDCT(mel, mfcc);
+}
+
 }
