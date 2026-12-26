@@ -276,6 +276,25 @@ def export_uint16_array(name, values):
 
     return lines
 
+def create_fft_twiddles():
+
+    k = np.arange(FFT_SIZE // 2, dtype=np.float32)
+
+    angles = (
+        -2.0 * np.float32(np.pi) * k / FFT_SIZE
+    ).astype(np.float32)
+
+    real = np.cos(angles).astype(np.float32)
+    imag = np.sin(angles).astype(np.float32)
+
+    assert np.allclose(
+        real**2 + imag**2,
+        1.0,
+        atol=1e-6,
+    )
+
+    return real, imag
+
 def main():
 
     hann = create_hann_window()
@@ -285,12 +304,16 @@ def main():
 
     scale, offset = load_normalization()
 
+    twiddle_real, twiddle_imag = create_fft_twiddles()
+
     constants = {
     "HANN_WINDOW": hann,
     "MEL_COEFFICIENTS": coefficients,
     "DCT_MATRIX": dct,
     "NORMALIZATION_SCALE": scale,
     "NORMALIZATION_OFFSET": offset,
+    "TWIDDLE_REAL": twiddle_real,
+    "TWIDDLE_IMAG": twiddle_imag,
     }
 
     assert hann.shape == (480,)

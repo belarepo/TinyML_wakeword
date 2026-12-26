@@ -11,7 +11,7 @@
 
 
 constexpr int FEATURES = 49 * 13;
-constexpr int ARENA_SIZE = 32 * 1024;
+constexpr int ARENA_SIZE = 4 * 1024;
 
 alignas(16) static uint8_t arena[ARENA_SIZE];
 

@@ -9,7 +9,7 @@
 #include "test_vectors.h"
 
 
-constexpr size_t TENSOR_ARENA_SIZE = 32 * 1024;
+constexpr size_t TENSOR_ARENA_SIZE = 4 * 1024;
 
 alignas(16) static uint8_t tensor_arena[
     TENSOR_ARENA_SIZE

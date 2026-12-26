@@ -4,12 +4,6 @@
 
 namespace dsp {
 
-constexpr float PI_F = 3.14159265358979323846f;
-
-static float twiddleReal[FFT_SIZE / 2];
-static float twiddleImag[FFT_SIZE / 2];
-
-static bool fftInitialized = false;
 
 
 bool extractFrame(
@@ -45,23 +39,8 @@ void applyHannWindow(float* frame) {
 
 
 void initializeFFT() {
-
-    if (fftInitialized) {
-        return;
-    }
-
-    for (int k = 0; k < FFT_SIZE / 2; k++) {
-
-        float angle =
-            -2.0f * PI_F * k / FFT_SIZE;
-
-        twiddleReal[k] = cosf(angle);
-        twiddleImag[k] = sinf(angle);
-    }
-
-    fftInitialized = true;
+    // Twiddle factors are precomputed in flash.
 }
-
 
 void computeFFT(
     const float* frame,
@@ -122,8 +101,8 @@ void computeFFT(
                 int u = start + j;
                 int v = u + half;
 
-                float wr = twiddleReal[k];
-                float wi = twiddleImag[k];
+                float wr = TWIDDLE_REAL[k];
+                float wi = TWIDDLE_IMAG[k];
 
                 float tr =
                     wr * real[v] - wi * imag[v];
@@ -296,25 +275,41 @@ static bool processFrames(
         return false;
     }
 
-    static float frame[FRAME_LENGTH];
     static float real[FFT_SIZE];
     static float imag[FFT_SIZE];
-    static float power[FFT_BINS];
     static float mfcc[NUM_MFCC];
+
+    static_assert(
+        FRAME_LENGTH <= FFT_SIZE,
+        "Frame exceeds FFT buffer"
+    );
+
+    static_assert(
+        FFT_BINS <= FFT_SIZE,
+        "Power spectrum exceeds FFT buffer"
+    );
 
     for (int f = firstFrame; f < NUM_FRAMES; f++) {
 
-        if (!extractFrame(audio, f, frame)) {
+        // Reuse real buffer for audio framing.
+
+        if (!extractFrame(audio, f, real)) {
             return false;
         }
 
-        applyHannWindow(frame);
+        applyHannWindow(real);
 
-        computeFFT(frame, real, imag);
+        // In-place FFT input.
 
-        computePowerSpectrum(real, imag, power);
+        computeFFT(real, real, imag);
 
-        extractMFCC(power, mfcc);
+        // Overwrite FFT real values with power.
+
+        computePowerSpectrum(real, imag, real);
+
+        // Read power spectrum from real buffer.
+
+        extractMFCC(real, mfcc);
 
         int offset = f * NUM_MFCC;
 
@@ -347,7 +342,6 @@ static bool processFrames(
 
     return true;
 }
-
 
 bool processAudio(
     const int16_t* audio,
