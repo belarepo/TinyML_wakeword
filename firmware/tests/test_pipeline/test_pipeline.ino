@@ -252,82 +252,207 @@ bool runTest(
 
 void benchmark() {
 
-    constexpr int RUNS = 20;
+    constexpr int RUNS = 300;
+    constexpr int STEP = 1600;
+    constexpr int FEATURES_COUNT = 637;
+
+    static int16_t audio[16000];
+    static int8_t reference[FEATURES_COUNT];
+    static uint32_t times[RUNS];
 
     uint64_t dspTime = 0;
     uint64_t inferenceTime = 0;
 
-    uint32_t minimum = UINT32_MAX;
-    uint32_t maximum = 0;
+    int deadlineMisses = 0;
+    int featureErrors = 0;
+    int predictionErrors = 0;
 
-    for (int i = 0; i < RUNS; i++) {
+    uint32_t initialHeap = ESP.getFreeHeap();
+    uint32_t minHeap = initialHeap;
 
-        uint32_t start = micros();
+    auto loadWindow = [&](int window) {
 
-        bool success = dsp::processAudio(
-            yes_audio,
-            input->data.int8,
+        for (int i = 0; i < 16000; i++) {
+
+            int index = (window * STEP + i) % 48000;
+
+            if (index < 16000)
+                audio[i] = background_audio[index];
+
+            else if (index < 32000)
+                audio[i] = yes_audio[index - 16000];
+
+            else
+                audio[i] = unknown_audio[index - 32000];
+        }
+    };
+
+    dsp::resetIncrementalMFCC();
+
+    loadWindow(0);
+
+    uint32_t start = micros();
+
+    if (!dsp::processAudioIncremental(
+        audio, input->data.int8,
+        input->params.scale,
+        input->params.zero_point
+    )) {
+        halt("Initialization failed");
+    }
+
+    if (interpreter->Invoke() != kTfLiteOk)
+        halt("Initial inference failed");
+
+    uint32_t coldTime = micros() - start;
+
+    for (int w = 1; w <= RUNS; w++) {
+
+        loadWindow(w);
+
+        start = micros();
+
+        if (!dsp::processAudioIncremental(
+            audio, input->data.int8,
             input->params.scale,
             input->params.zero_point
-        );
-
-        if (!success) {
-            halt("Benchmark DSP failed");
+        )) {
+            halt("Incremental DSP failed");
         }
 
         uint32_t middle = micros();
 
-        if (interpreter->Invoke() != kTfLiteOk) {
-            halt("Benchmark inference failed");
+        if (w <= 30) {
+
+            memcpy(
+                reference,
+                input->data.int8,
+                FEATURES_COUNT
+            );
         }
+
+        if (interpreter->Invoke() != kTfLiteOk)
+            halt("Inference failed");
 
         uint32_t end = micros();
 
         dspTime += middle - start;
         inferenceTime += end - middle;
 
-        uint32_t elapsed = end - start;
+        times[w - 1] = end - start;
 
-        if (elapsed < minimum) minimum = elapsed;
-        if (elapsed > maximum) maximum = elapsed;
+        if (times[w - 1] > 100000)
+            deadlineMisses++;
+
+        // Verify all 30 distinct window positions.
+        // Reference computation is outside measured latency.
+
+        if (w <= 30) {
+
+            int prediction = argmax(output->data.int8);
+
+            if (!dsp::processAudio(
+                audio, input->data.int8,
+                input->params.scale,
+                input->params.zero_point
+            )) {
+                halt("Reference DSP failed");
+            }
+
+            for (int i = 0; i < FEATURES_COUNT; i++) {
+
+                if (reference[i] != input->data.int8[i])
+                    featureErrors++;
+            }
+
+            if (interpreter->Invoke() != kTfLiteOk)
+                halt("Reference inference failed");
+
+            if (prediction != argmax(output->data.int8))
+                predictionErrors++;
+        }
+
+        uint32_t heap = ESP.getFreeHeap();
+
+        if (heap < minHeap)
+            minHeap = heap;
 
         delay(1);
     }
 
-    Serial.println("\n--- PERFORMANCE ---");
+    // Sort latency measurements.
 
-    Serial.printf(
-        "Average DSP: %.3f ms\n",
-        (double)dspTime / RUNS / 1000.0
-    );
+    for (int i = 1; i < RUNS; i++) {
 
-    Serial.printf(
-        "Average inference: %.3f ms\n",
-        (double)inferenceTime / RUNS / 1000.0
-    );
+        uint32_t value = times[i];
+        int j = i - 1;
 
-    Serial.printf(
-        "Average total: %.3f ms\n",
+        while (j >= 0 && times[j] > value) {
+            times[j + 1] = times[j];
+            j--;
+        }
+
+        times[j + 1] = value;
+    }
+
+    double average =
         (double)(dspTime + inferenceTime)
-        / RUNS / 1000.0
-    );
+        / RUNS / 1000.0;
 
-    Serial.printf(
-        "Minimum total: %.3f ms\n",
-        minimum / 1000.0f
-    );
+    Serial.println("\n--- INTEGRATED BENCHMARK ---");
 
-    Serial.printf(
-        "Maximum total: %.3f ms\n",
-        maximum / 1000.0f
-    );
+    Serial.printf("Runs: %d\n", RUNS);
 
-    Serial.printf(
-        "Free heap: %u bytes\n",
-        (unsigned)ESP.getFreeHeap()
+    Serial.printf("Cold window: %.3f ms\n",
+                  coldTime / 1000.0);
+
+    Serial.printf("Average DSP: %.3f ms\n",
+                  (double)dspTime / RUNS / 1000.0);
+
+    Serial.printf("Average inference: %.3f ms\n",
+                  (double)inferenceTime / RUNS / 1000.0);
+
+    Serial.printf("Average total: %.3f ms\n", average);
+
+    Serial.printf("Minimum: %.3f ms\n",
+                  times[0] / 1000.0);
+
+    Serial.printf("Maximum: %.3f ms\n",
+                  times[RUNS - 1] / 1000.0);
+
+    Serial.printf("P95: %.3f ms\n",
+                  times[284] / 1000.0);
+
+    Serial.printf("P99: %.3f ms\n",
+                  times[296] / 1000.0);
+
+    Serial.printf("Deadline misses: %d\n",
+                  deadlineMisses);
+
+    Serial.printf("Feature mismatches: %d/19110\n",
+                  featureErrors);
+
+    Serial.printf("Prediction mismatches: %d/30\n",
+                  predictionErrors);
+
+    Serial.printf("Initial heap: %u\n", initialHeap);
+    Serial.printf("Minimum heap: %u\n", minHeap);
+    Serial.printf("Final heap: %u\n", ESP.getFreeHeap());
+
+    Serial.printf("Processing time utilization: %.2f%%\n",
+                  average);
+
+    Serial.printf("Speedup over original: %.2fx\n",
+                  124.626 / average);
+
+    Serial.println(
+        deadlineMisses == 0 &&
+        featureErrors == 0 &&
+        predictionErrors == 0
+        ? "INTEGRATED BENCHMARK PASS"
+        : "INTEGRATED BENCHMARK FAIL"
     );
 }
-
 
 #define RUN_TEST(name) runTest( \
     #name, name##_audio, name##_raw, \
