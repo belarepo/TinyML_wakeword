@@ -3,7 +3,7 @@ import numpy as np
 from scripts.project_paths import ROOT, NORMALIZED_DIR
 
 
-OUTPUT_DIR = ROOT / "firmware" / "wakeword"
+OUTPUT_DIR = ROOT / "firmware" / "libraries" / "WakeWordDSP" / "src"
 OUTPUT_PATH = OUTPUT_DIR / "dsp_constants.h"
 
 SAMPLE_RATE = 16000

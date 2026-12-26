@@ -1,6 +1,6 @@
 #include <Arduino.h>
 #include <math.h>
-#include "mfcc.h"
+#include <WakeWordDSP.h>
 
 static int16_t audio[dsp::NUM_SAMPLES];
 static float frame[dsp::FRAME_LENGTH];
