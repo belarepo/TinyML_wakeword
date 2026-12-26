@@ -1,6 +1,15 @@
 #include "mfcc.h"
+#include <math.h>
 
 namespace dsp {
+
+constexpr float PI_F = 3.14159265358979323846f;
+
+static float twiddleReal[FFT_SIZE / 2];
+static float twiddleImag[FFT_SIZE / 2];
+
+static bool fftInitialized = false;
+
 
 bool extractFrame(
     const int16_t* audio,
@@ -30,6 +39,119 @@ void applyHannWindow(float* frame) {
 
     for (int i = 0; i < FRAME_LENGTH; i++) {
         frame[i] *= HANN_WINDOW[i];
+    }
+}
+
+
+void initializeFFT() {
+
+    if (fftInitialized) {
+        return;
+    }
+
+    for (int k = 0; k < FFT_SIZE / 2; k++) {
+
+        float angle =
+            -2.0f * PI_F * k / FFT_SIZE;
+
+        twiddleReal[k] = cosf(angle);
+        twiddleImag[k] = sinf(angle);
+    }
+
+    fftInitialized = true;
+}
+
+
+void computeFFT(
+    const float* frame,
+    float* real,
+    float* imag
+) {
+    initializeFFT();
+
+    // Copy input and apply zero padding
+    for (int i = 0; i < FFT_SIZE; i++) {
+
+        real[i] =
+            i < FRAME_LENGTH ? frame[i] : 0.0f;
+
+        imag[i] = 0.0f;
+    }
+
+    // Bit-reversal permutation
+    for (int i = 1, j = 0; i < FFT_SIZE; i++) {
+
+        int bit = FFT_SIZE >> 1;
+
+        while (j & bit) {
+            j ^= bit;
+            bit >>= 1;
+        }
+
+        j ^= bit;
+
+        if (i < j) {
+
+            float temp = real[i];
+            real[i] = real[j];
+            real[j] = temp;
+
+            temp = imag[i];
+            imag[i] = imag[j];
+            imag[j] = temp;
+        }
+    }
+
+    // Radix-2 butterfly operations
+    for (int length = 2;
+         length <= FFT_SIZE;
+         length <<= 1) {
+
+        int half = length / 2;
+        int step = FFT_SIZE / length;
+
+        for (int start = 0;
+             start < FFT_SIZE;
+             start += length) {
+
+            for (int j = 0; j < half; j++) {
+
+                int k = j * step;
+
+                int u = start + j;
+                int v = u + half;
+
+                float wr = twiddleReal[k];
+                float wi = twiddleImag[k];
+
+                float tr =
+                    wr * real[v] - wi * imag[v];
+
+                float ti =
+                    wr * imag[v] + wi * real[v];
+
+                real[v] = real[u] - tr;
+                imag[v] = imag[u] - ti;
+
+                real[u] += tr;
+                imag[u] += ti;
+            }
+        }
+    }
+}
+
+
+void computePowerSpectrum(
+    const float* real,
+    const float* imag,
+    float* power
+) {
+    for (int k = 0; k < FFT_BINS; k++) {
+
+        power[k] = (
+            real[k] * real[k] +
+            imag[k] * imag[k]
+        ) / FFT_SIZE;
     }
 }
 
