@@ -155,4 +155,31 @@ void computePowerSpectrum(
     }
 }
 
+void computeMelEnergies(
+    const float* power,
+    float* mel
+) {
+    for (int m = 0; m < NUM_MEL_FILTERS; m++) {
+
+        float energy = 0.0f;
+
+        for (int k = 0; k < FFT_BINS; k++) {
+            energy += power[k] * MEL_FILTERBANK[m][k];
+        }
+
+        mel[m] = energy;
+    }
+}
+
+
+void computeLogMel(float* mel) {
+
+    for (int m = 0; m < NUM_MEL_FILTERS; m++) {
+
+        mel[m] = logf(
+            fmaxf(mel[m], LOG_EPSILON)
+        );
+    }
+}
+
 }

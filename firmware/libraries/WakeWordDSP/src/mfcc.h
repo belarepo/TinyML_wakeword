@@ -27,4 +27,11 @@ void computePowerSpectrum(
     float* power
 );
 
+void computeMelEnergies(
+    const float* power,
+    float* mel
+);
+
+void computeLogMel(float* mel);
+
 }
