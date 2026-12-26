@@ -73,6 +73,8 @@ def convert_int8(model):
     converter.inference_input_type = tf.int8
     converter.inference_output_type = tf.int8
 
+    converter._experimental_disable_per_channel_quantization_for_dense_layers = True
+
     return converter.convert()
 
 
