@@ -3,18 +3,18 @@ from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
 
-from audio_framing import frame_audio
-from audio_fft import compute_fft
-from audio_power import compute_power_spectrum
+from scripts.experiments.audio_processing.audio_framing import frame_audio
+from scripts.experiments.audio_processing.audio_fft import compute_fft
+from scripts.experiments.audio_processing.audio_power import compute_power_spectrum
 
-from audio_mel import (
+from scripts.experiments.audio_processing.audio_mel import (
     create_mel_filterbank,
     compute_mel_energies
 )
 
-from audio_log_mel import compute_log_mel
+from scripts.experiments.audio_processing.audio_log_mel import compute_log_mel
 
-from audio_dct import (
+from scripts.experiments.audio_processing.audio_dct import (
     create_dct_matrix,
     compute_mfcc_matrix
 )

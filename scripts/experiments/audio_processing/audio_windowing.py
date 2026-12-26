@@ -4,7 +4,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.io import wavfile
 
-from audio_framing import (
+from scripts.experiments.audio_processing.audio_framing import (
     frame_audio,
     FRAME_LENGTH,
     FRAME_STEP,

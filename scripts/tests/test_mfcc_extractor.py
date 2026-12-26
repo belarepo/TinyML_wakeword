@@ -6,20 +6,20 @@ import matplotlib.pyplot as plt
 
 from scipy.io import wavfile
 
-from audio_framing import frame_audio
-from audio_windowing import apply_window
-from audio_fft import compute_fft
-from audio_power import compute_power_spectrum
+from scripts.experiments.audio_processing.audio_framing import frame_audio
+from scripts.experiments.audio_processing.audio_windowing import apply_window
+from scripts.experiments.audio_processing.audio_fft import compute_fft
+from scripts.experiments.audio_processing.audio_power import compute_power_spectrum
 
-from audio_mel import (
+from scripts.experiments.audio_processing.audio_mel import (
     create_mel_filterbank,
     compute_mel_energies
 )
 
-from audio_log_mel import compute_log_mel
-from audio_dct import compute_dct
+from scripts.experiments.audio_processing.audio_log_mel import compute_log_mel
+from scripts.experiments.audio_processing.audio_dct import compute_dct
 
-from mfcc_extractor import (
+from scripts.features.mfcc_extractor import (
     MFCCExtractor,
     SAMPLE_RATE,
     NUM_SAMPLES,

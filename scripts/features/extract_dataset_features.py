@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 
-from mfcc_extractor import (
+from scripts.features.mfcc_extractor import (
     MFCCExtractor,
     SAMPLE_RATE,
     NUM_SAMPLES,

@@ -4,15 +4,15 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.io import wavfile
 
-from audio_framing import (
+from scripts.experiments.audio_processing.audio_framing import (
     frame_audio,
     SAMPLE_RATE,
     FRAME_LENGTH
 )
 
-from audio_windowing import apply_window
+from scripts.experiments.audio_processing.audio_windowing import apply_window
 
-from audio_fft import (
+from scripts.experiments.audio_processing.audio_fft import (
     compute_fft,
     FFT_SIZE
 )
