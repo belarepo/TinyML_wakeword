@@ -210,4 +210,50 @@ void extractMFCC(
     computeDCT(mel, mfcc);
 }
 
+void normalizeMFCC(float* mfcc) {
+
+    for (int i = 0; i < NUM_MFCC; i++) {
+
+        mfcc[i] =
+            mfcc[i] * NORMALIZATION_SCALE[i]
+            + NORMALIZATION_OFFSET[i];
+    }
+}
+
+
+int8_t quantizeValue(
+    float value,
+    float scale,
+    int zeroPoint
+) {
+    float q = nearbyintf(value / scale) + zeroPoint;
+
+    if (q > 127.0f) {
+        return 127;
+    }
+
+    if (q < -128.0f) {
+        return -128;
+    }
+
+    return static_cast<int8_t>(q);
+}
+
+
+void quantizeMFCC(
+    const float* mfcc,
+    int8_t* output,
+    float scale,
+    int zeroPoint
+) {
+    for (int i = 0; i < NUM_MFCC; i++) {
+
+        output[i] = quantizeValue(
+            mfcc[i],
+            scale,
+            zeroPoint
+        );
+    }
+}
+
 }

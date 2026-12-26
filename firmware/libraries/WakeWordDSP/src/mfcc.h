@@ -44,4 +44,19 @@ void extractMFCC(
     float* mfcc
 );
 
+void normalizeMFCC(float* mfcc);
+
+int8_t quantizeValue(
+    float value,
+    float scale,
+    int zeroPoint
+);
+
+void quantizeMFCC(
+    const float* mfcc,
+    int8_t* output,
+    float scale,
+    int zeroPoint
+);
+
 }
