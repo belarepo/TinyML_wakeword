@@ -1,0 +1,71 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Datasets
+dataset/raw/
+dataset/processed/
+dataset/custom/
+
+# Downloaded dataset archives
+speech_commands_v*.tar.gz
+
+# Audio recordings
+*.wav
+*.pcm
+*.raw
+
+# Model training artifacts
+*.keras
+*.h5
+*.ckpt
+*.ckpt.*
+checkpoints/
+saved_model/
+logs/
+
+# Generated experimental results
+results/*
+!results/.gitkeep
+
+# Arduino and embedded build artifacts
+build/
+.pio/
+*.elf
+*.bin
+*.hex
+*.map
+*.o
+*.a
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+
+# Temporary files
+*.tmp
+*.log
+*.bak
+*.swp
