@@ -1,15 +1,62 @@
 #include <Arduino.h>
+#include <ESP_I2S.h>
+#include <WakeWordDSP.h>
 #include <Chirale_TensorFlowLite.h>
+
+#include <math.h>
+#include <string.h>
 
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 #include "tensorflow/lite/schema/schema_generated.h"
 
 #include "model_data.h"
-#include "test_vectors.h"
 
 
-constexpr size_t TENSOR_ARENA_SIZE = 4 * 1024;
+// ==========================================
+// Hardware configuration
+// ==========================================
+
+constexpr int I2S_SCK = 8;
+constexpr int I2S_WS  = 9;
+constexpr int I2S_SD  = 4;
+
+constexpr int READ_FRAMES = 256;
+
+I2SClass I2S;
+
+
+// ==========================================
+// Detection configuration
+// ==========================================
+
+constexpr float CONFIDENCE_THRESHOLD = 0.50f;
+constexpr int REQUIRED_DETECTIONS = 1;
+
+constexpr uint32_t COOLDOWN_MS = 1500;
+
+constexpr int INPUT_SIZE = 637;
+constexpr int OUTPUT_SIZE = 3;
+
+constexpr size_t TENSOR_ARENA_SIZE = 4096;
+
+constexpr bool DEBUG_OUTPUT = true;
+
+
+// ==========================================
+// Audio buffers
+// ==========================================
+
+static int32_t rawSamples[READ_FRAMES * 2];
+
+static int16_t audio[dsp::NUM_SAMPLES];
+
+static bool audioReady = false;
+
+
+// ==========================================
+// TensorFlow Lite Micro
+// ==========================================
 
 alignas(16) static uint8_t tensor_arena[
     TENSOR_ARENA_SIZE
@@ -22,14 +69,28 @@ tflite::MicroInterpreter* interpreter = nullptr;
 TfLiteTensor* input = nullptr;
 TfLiteTensor* output = nullptr;
 
-const char* CLASS_NAMES[] = {
-    "yes",
-    "unknown",
-    "background"
-};
 
+// ==========================================
+// Detection state
+// ==========================================
+
+static int consecutiveDetections = 0;
+
+static uint32_t lastDetection = 0;
+
+static bool hasDetected = false;
+
+static uint32_t detectionCount = 0;
+
+static uint32_t inferenceCount = 0;
+
+
+// ==========================================
+// Error handling
+// ==========================================
 
 void halt(const char* message) {
+
     Serial.println(message);
 
     while (true) {
@@ -38,20 +99,35 @@ void halt(const char* message) {
 }
 
 
-int argmax(const int8_t* values) {
+// ==========================================
+// Microphone initialization
+// ==========================================
 
-    int best = 0;
+void initializeMicrophone() {
 
-    for (int i = 1; i < OUTPUT_SIZE; i++) {
+    I2S.setPins(
+        I2S_SCK,
+        I2S_WS,
+        -1,
+        I2S_SD
+    );
 
-        if (values[i] > values[best]) {
-            best = i;
-        }
+    if (!I2S.begin(
+        I2S_MODE_STD,
+        dsp::SAMPLE_RATE,
+        I2S_DATA_BIT_WIDTH_32BIT,
+        I2S_SLOT_MODE_STEREO
+    )) {
+        halt("I2S initialization failed!");
     }
 
-    return best;
+    Serial.println("Microphone initialized!");
 }
 
+
+// ==========================================
+// Model initialization
+// ==========================================
 
 void initializeModel() {
 
@@ -72,14 +148,14 @@ void initializeModel() {
         halt("Operator registration failed!");
     }
 
-    static tflite::MicroInterpreter static_interpreter(
+    static tflite::MicroInterpreter instance(
         model,
         resolver,
         tensor_arena,
         TENSOR_ARENA_SIZE
     );
 
-    interpreter = &static_interpreter;
+    interpreter = &instance;
 
     if (interpreter->AllocateTensors() != kTfLiteOk) {
         halt("Tensor allocation failed!");
@@ -102,161 +178,329 @@ void initializeModel() {
         halt("Unexpected tensor size!");
     }
 
-    Serial.println("Model initialized successfully!");
-
-    Serial.printf("Model size: %u bytes\n", g_model_len);
+    Serial.println("Model initialized!");
 
     Serial.printf(
-        "Arena allocated: %u bytes\n",
-        (unsigned)TENSOR_ARENA_SIZE
+        "Model size: %u bytes\n",
+        g_model_len
     );
 
     Serial.printf(
         "Arena used: %u bytes\n",
         (unsigned)interpreter->arena_used_bytes()
     );
-
-    Serial.printf(
-        "Input scale: %.9f\n",
-        input->params.scale
-    );
-
-    Serial.printf(
-        "Input zero-point: %d\n",
-        input->params.zero_point
-    );
-
-    Serial.printf(
-        "Output scale: %.9f\n",
-        output->params.scale
-    );
-
-    Serial.printf(
-        "Output zero-point: %d\n",
-        output->params.zero_point
-    );
 }
 
 
-void runTests() {
+// ==========================================
+// Audio acquisition
+// ==========================================
 
-    int passed = 0;
-    int exact = 0;
-    int agreement = 0;
+bool readAudio(int16_t* destination, int count) {
 
-    uint64_t total_time = 0;
+    int received = 0;
 
-    Serial.println("\n--- INFERENCE TESTS ---");
+    while (received < count) {
 
-    for (int i = 0; i < NUM_TESTS; i++) {
+        int remaining = count - received;
 
-        const TestVector& test = test_vectors[i];
+        int requested =
+            remaining < READ_FRAMES
+            ? remaining
+            : READ_FRAMES;
 
-        memcpy(
-            input->data.int8,
-            test.input,
-            INPUT_SIZE
+        size_t requestedBytes =
+            requested * 2 * sizeof(int32_t);
+
+        size_t bytesRead = I2S.readBytes(
+            (char*)rawSamples,
+            requestedBytes
         );
 
-        uint32_t start = micros();
-
-        TfLiteStatus status = interpreter->Invoke();
-
-        uint32_t elapsed = micros() - start;
-
-        if (status != kTfLiteOk) {
-            halt("Inference failed!");
+        if (
+            bytesRead == 0 ||
+            bytesRead > requestedBytes ||
+            bytesRead % 8 != 0
+        ) {
+            return false;
         }
 
-        total_time += elapsed;
+        int frames = bytesRead / 8;
 
-        int max_error = 0;
+        for (int i = 0; i < frames; i++) {
 
-        Serial.printf("\nTest %d\n", i);
+            // Original verified PCM16 conversion
 
-        Serial.printf(
-            "Actual label: %s\n",
-            CLASS_NAMES[test.label]
-        );
+            int32_t sample = rawSamples[2 * i] >> 16;
 
-        Serial.print("Expected: ");
+            sample *= 4;
 
-        for (int j = 0; j < OUTPUT_SIZE; j++) {
-            Serial.printf("%d ", test.expected[j]);
+            destination[received + i] =
+            (int16_t)constrain(sample, -32768, 32767);
+
         }
 
-        Serial.print("\nESP32:    ");
-
-        for (int j = 0; j < OUTPUT_SIZE; j++) {
-
-            int value = output->data.int8[j];
-
-            Serial.printf("%d ", value);
-
-            int error = abs(value - test.expected[j]);
-
-            if (error > max_error) {
-                max_error = error;
-            }
-        }
-
-        int predicted = argmax(output->data.int8);
-        int expected = argmax(test.expected);
-
-        bool match = predicted == expected;
-
-        if (match) agreement++;
-        if (max_error == 0) exact++;
-
-        bool success = match && max_error <= 1;
-
-        if (success) passed++;
-
-        Serial.printf(
-            "\nPrediction: %s\n",
-            CLASS_NAMES[predicted]
-        );
-
-        Serial.printf("Maximum error: %d\n", max_error);
-        Serial.printf("Latency: %u us\n", elapsed);
-
-        Serial.println(success ? "PASS" : "FAIL");
+        received += frames;
     }
 
-    Serial.println("\n--- SUMMARY ---");
+    return true;
+}
 
-    Serial.printf("Passed: %d/%d\n", passed, NUM_TESTS);
 
-    Serial.printf(
-        "Exact output matches: %d/%d\n",
-        exact, NUM_TESTS
+// ==========================================
+// Sliding audio window
+// ==========================================
+
+bool updateAudioWindow() {
+
+    if (!audioReady) {
+
+        if (!readAudio(audio, dsp::NUM_SAMPLES)) {
+            return false;
+        }
+
+        dsp::resetIncrementalMFCC();
+
+        audioReady = true;
+
+        return true;
+    }
+
+    constexpr int retained =
+        dsp::NUM_SAMPLES - dsp::INFERENCE_STEP;
+
+    memmove(
+        audio,
+        audio + dsp::INFERENCE_STEP,
+        retained * sizeof(int16_t)
     );
 
-    Serial.printf(
-        "Prediction agreement: %d/%d\n",
-        agreement, NUM_TESTS
-    );
-
-    Serial.printf(
-        "Average inference latency: %.3f ms\n",
-        (double)total_time / NUM_TESTS / 1000.0
+    return readAudio(
+        audio + retained,
+        dsp::INFERENCE_STEP
     );
 }
 
+
+// ==========================================
+// Softmax classification
+// ==========================================
+
+void computeProbabilities(float* probabilities) {
+
+    float maximum = -INFINITY;
+
+    for (int i = 0; i < OUTPUT_SIZE; i++) {
+
+        probabilities[i] = (
+            (int)output->data.int8[i]
+            - output->params.zero_point
+        ) * output->params.scale;
+
+        maximum = fmaxf(
+            maximum,
+            probabilities[i]
+        );
+    }
+
+    float sum = 0.0f;
+
+    for (int i = 0; i < OUTPUT_SIZE; i++) {
+
+        probabilities[i] = expf(
+            probabilities[i] - maximum
+        );
+
+        sum += probabilities[i];
+    }
+
+    for (int i = 0; i < OUTPUT_SIZE; i++) {
+
+        probabilities[i] /= sum;
+    }
+}
+
+
+// ==========================================
+// Wake-word decision
+// ==========================================
+
+void handleDetection(float confidence) {
+
+    uint32_t now = millis();
+
+    if (
+        hasDetected &&
+        now - lastDetection < COOLDOWN_MS
+    ) {
+        consecutiveDetections = 0;
+        return;
+    }
+
+    if (confidence >= CONFIDENCE_THRESHOLD) {
+
+        consecutiveDetections++;
+
+    } else {
+
+        consecutiveDetections = 0;
+    }
+
+    if (
+        consecutiveDetections >= REQUIRED_DETECTIONS
+    ) {
+
+        detectionCount++;
+
+        lastDetection = now;
+        hasDetected = true;
+
+        consecutiveDetections = 0;
+
+        Serial.println();
+        Serial.println("******************************");
+        Serial.println("     WAKE WORD DETECTED!");
+        Serial.println("            YES");
+        Serial.println("******************************");
+
+        Serial.printf(
+            "Confidence: %.2f%%\n",
+            confidence * 100.0f
+        );
+
+        Serial.printf(
+            "Detection count: %lu\n",
+            (unsigned long)detectionCount
+        );
+
+        Serial.println();
+    }
+}
+
+
+// ==========================================
+// Audio level monitoring
+// ==========================================
+
+float calculateRMS() {
+
+    float sum = 0.0f;
+
+    int start =
+        dsp::NUM_SAMPLES - dsp::INFERENCE_STEP;
+
+    for (int i = start; i < dsp::NUM_SAMPLES; i++) {
+
+        float sample = audio[i] / 32768.0f;
+
+        sum += sample * sample;
+    }
+
+    return sqrtf(sum / dsp::INFERENCE_STEP);
+}
+
+
+// ==========================================
+// Setup
+// ==========================================
 
 void setup() {
 
     Serial.begin(115200);
     delay(2000);
 
-    Serial.println("\nESP32-S3 Wake Word Inference");
-    Serial.println("============================");
+    Serial.println();
+    Serial.println("ESP32-S3 LIVE WAKE WORD DETECTOR");
+    Serial.println("================================");
 
     initializeModel();
-    runTests();
+
+    dsp::initializeFFT();
+    dsp::resetIncrementalMFCC();
+
+    initializeMicrophone();
+
+    Serial.printf(
+        "Free heap: %u bytes\n",
+        (unsigned)ESP.getFreeHeap()
+    );
+
+    Serial.printf(
+        "Threshold: %.2f\n",
+        CONFIDENCE_THRESHOLD
+    );
+
+    Serial.println("Listening for YES...");
 }
 
 
+// ==========================================
+// Continuous inference
+// ==========================================
+
 void loop() {
-    delay(1000);
+
+    if (!updateAudioWindow()) {
+
+        Serial.println("Audio acquisition failed!");
+
+        audioReady = false;
+        consecutiveDetections = 0;
+
+        dsp::resetIncrementalMFCC();
+
+        delay(10);
+        return;
+    }
+
+    uint32_t start = micros();
+
+    bool success = dsp::processAudioIncremental(
+        audio,
+        input->data.int8,
+        input->params.scale,
+        input->params.zero_point
+    );
+
+    if (!success) {
+
+        Serial.println("DSP processing failed!");
+
+        audioReady = false;
+        consecutiveDetections = 0;
+
+        dsp::resetIncrementalMFCC();
+
+        return;
+    }
+
+    if (interpreter->Invoke() != kTfLiteOk) {
+
+        halt("Inference failed!");
+    }
+
+    float probabilities[OUTPUT_SIZE];
+
+    computeProbabilities(probabilities);
+
+    uint32_t elapsed = micros() - start;
+
+    inferenceCount++;
+
+    if (DEBUG_OUTPUT) {
+
+        float rms = calculateRMS();
+
+        Serial.printf(
+            "YES: %5.1f%% | UNK: %5.1f%% | "
+            "BG: %5.1f%% | RMS: %.5f | %.2f ms\n",
+            probabilities[0] * 100.0f,
+            probabilities[1] * 100.0f,
+            probabilities[2] * 100.0f,
+            rms,
+            elapsed / 1000.0f
+        );
+    }
+
+    handleDetection(probabilities[0]);
 }
