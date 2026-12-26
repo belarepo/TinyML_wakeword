@@ -68,4 +68,25 @@ bool processAudio(
     float* normalizedMFCC = nullptr
 );
 
+constexpr int INFERENCE_STEP = 1600;
+constexpr int NEW_FRAMES = INFERENCE_STEP / FRAME_STEP;
+constexpr int REUSED_FRAMES = NUM_FRAMES - NEW_FRAMES;
+constexpr int FEATURE_COUNT = NUM_FRAMES * NUM_MFCC;
+
+static_assert(INFERENCE_STEP % FRAME_STEP == 0,
+              "Inference step must align with frame stride");
+
+static_assert(NEW_FRAMES > 0 && NEW_FRAMES < NUM_FRAMES,
+              "Invalid incremental frame count");
+
+
+void resetIncrementalMFCC();
+
+bool processAudioIncremental(
+    const int16_t* audio,
+    int8_t* output,
+    float inputScale,
+    int inputZeroPoint
+);
+
 }

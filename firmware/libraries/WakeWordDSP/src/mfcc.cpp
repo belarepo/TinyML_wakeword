@@ -1,5 +1,6 @@
 #include "mfcc.h"
 #include <math.h>
+#include <string.h>
 
 namespace dsp {
 
@@ -268,11 +269,19 @@ void quantizeMFCC(
     }
 }
 
-bool processAudio(
+static int8_t featureCache[FEATURE_COUNT];
+
+static bool cacheValid = false;
+static float cachedScale = 0.0f;
+static int cachedZeroPoint = 0;
+
+
+static bool processFrames(
     const int16_t* audio,
     int8_t* output,
     float inputScale,
     int inputZeroPoint,
+    int firstFrame,
     float* rawMFCC,
     float* normalizedMFCC
 ) {
@@ -280,7 +289,9 @@ bool processAudio(
         audio == nullptr ||
         output == nullptr ||
         !isfinite(inputScale) ||
-        inputScale <= 0.0f
+        inputScale <= 0.0f ||
+        firstFrame < 0 ||
+        firstFrame >= NUM_FRAMES
     ) {
         return false;
     }
@@ -291,7 +302,7 @@ bool processAudio(
     static float power[FFT_BINS];
     static float mfcc[NUM_MFCC];
 
-    for (int f = 0; f < NUM_FRAMES; f++) {
+    for (int f = firstFrame; f < NUM_FRAMES; f++) {
 
         if (!extractFrame(audio, f, frame)) {
             return false;
@@ -333,6 +344,99 @@ bool processAudio(
             inputZeroPoint
         );
     }
+
+    return true;
+}
+
+
+bool processAudio(
+    const int16_t* audio,
+    int8_t* output,
+    float inputScale,
+    int inputZeroPoint,
+    float* rawMFCC,
+    float* normalizedMFCC
+) {
+    return processFrames(
+        audio,
+        output,
+        inputScale,
+        inputZeroPoint,
+        0,
+        rawMFCC,
+        normalizedMFCC
+    );
+}
+
+
+void resetIncrementalMFCC() {
+
+    cacheValid = false;
+}
+
+
+bool processAudioIncremental(
+    const int16_t* audio,
+    int8_t* output,
+    float inputScale,
+    int inputZeroPoint
+) {
+    if (
+        audio == nullptr ||
+        output == nullptr ||
+        !isfinite(inputScale) ||
+        inputScale <= 0.0f
+    ) {
+        resetIncrementalMFCC();
+        return false;
+    }
+
+    if (
+        cachedScale != inputScale ||
+        cachedZeroPoint != inputZeroPoint
+    ) {
+        cacheValid = false;
+    }
+
+    int firstFrame = 0;
+
+    if (cacheValid) {
+
+        // Retain the most recent 44 frames.
+
+        memmove(
+            featureCache,
+            featureCache + NEW_FRAMES * NUM_MFCC,
+            REUSED_FRAMES * NUM_MFCC * sizeof(int8_t)
+        );
+
+        firstFrame = REUSED_FRAMES;
+    }
+
+    bool success = processFrames(
+        audio,
+        featureCache,
+        inputScale,
+        inputZeroPoint,
+        firstFrame,
+        nullptr,
+        nullptr
+    );
+
+    if (!success) {
+        cacheValid = false;
+        return false;
+    }
+
+    memcpy(
+        output,
+        featureCache,
+        sizeof(featureCache)
+    );
+
+    cachedScale = inputScale;
+    cachedZeroPoint = inputZeroPoint;
+    cacheValid = true;
 
     return true;
 }
