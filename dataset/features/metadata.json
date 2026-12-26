@@ -1,0 +1,104 @@
+{
+    "dataset": "Google Speech Commands V2",
+    "target_word": "yes",
+    "class_to_id": {
+        "yes": 0,
+        "unknown": 1,
+        "background": 2
+    },
+    "feature_type": "MFCC",
+    "feature_configuration": {
+        "sample_rate": 16000,
+        "num_samples": 16000,
+        "audio_duration_seconds": 1,
+        "frame_length": 480,
+        "frame_step": 320,
+        "num_frames": 49,
+        "window": "symmetric_hann",
+        "fft_size": 512,
+        "power_normalization": "1/NFFT",
+        "num_mel_filters": 40,
+        "minimum_frequency": 0,
+        "maximum_frequency": 8000.0,
+        "mel_scale": "HTK",
+        "logarithm": "natural",
+        "epsilon": 1e-10,
+        "dct_type": 2,
+        "dct_normalization": "ortho",
+        "num_mfcc": 13,
+        "include_c0": true,
+        "feature_normalization": "none",
+        "input_shape": [
+            49,
+            13,
+            1
+        ],
+        "dtype": "float32"
+    },
+    "splits": {
+        "train": {
+            "num_recordings": 9684,
+            "feature_shape": [
+                9684,
+                49,
+                13,
+                1
+            ],
+            "feature_dtype": "float32",
+            "label_dtype": "int32",
+            "class_counts": {
+                "yes": 3228,
+                "unknown": 3228,
+                "background": 3228
+            },
+            "feature_bytes": 24674832,
+            "file_bytes": 26147540,
+            "extraction_seconds": 3.3690893999882974,
+            "save_seconds": 0.017487899982370436
+        },
+        "validation": {
+            "num_recordings": 855,
+            "feature_shape": [
+                855,
+                49,
+                13,
+                1
+            ],
+            "feature_dtype": "float32",
+            "label_dtype": "int32",
+            "class_counts": {
+                "yes": 397,
+                "unknown": 397,
+                "background": 61
+            },
+            "feature_bytes": 2178540,
+            "file_bytes": 2326340,
+            "extraction_seconds": 0.27635270002065226,
+            "save_seconds": 0.003935199987608939
+        },
+        "test": {
+            "num_recordings": 933,
+            "feature_shape": [
+                933,
+                49,
+                13,
+                1
+            ],
+            "feature_dtype": "float32",
+            "label_dtype": "int32",
+            "class_counts": {
+                "yes": 419,
+                "unknown": 419,
+                "background": 95
+            },
+            "feature_bytes": 2377284,
+            "file_bytes": 2516108,
+            "extraction_seconds": 0.3139597999979742,
+            "save_seconds": 0.002959400007966906
+        }
+    },
+    "total_recordings": 11472,
+    "total_feature_values": 7307664,
+    "total_feature_bytes": 29230656,
+    "total_extraction_seconds": 4.023550699988846
+}
