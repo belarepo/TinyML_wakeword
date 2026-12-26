@@ -24,7 +24,7 @@ from scripts.experiments.audio_processing.audio_log_mel import compute_log_mel
 # Configuration
 # ==========================================
 
-ROOT = Path(__file__).resolve().parents[1]
+from scripts.project_paths import ROOT
 
 DATASET = ROOT / "dataset" / "processed"
 

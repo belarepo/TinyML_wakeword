@@ -17,7 +17,7 @@ from scripts.experiments.audio_processing.audio_windowing import apply_window
 # Configuration
 # ==========================================
 
-ROOT = Path(__file__).resolve().parents[1]
+from scripts.project_paths import ROOT
 
 DATASET = ROOT / "dataset" / "processed"
 

@@ -13,7 +13,7 @@ from scripts.experiments.audio_processing.audio_windowing import apply_window
 
 from scripts.experiments.audio_processing.audio_fft import compute_fft
 
-from audio_power import compute_power_spectrum
+from scripts.experiments.audio_processing.audio_power import compute_power_spectrum
 
 from scripts.experiments.audio_processing.audio_mel import (
     create_mel_filterbank,
@@ -26,7 +26,7 @@ from scripts.experiments.audio_processing.audio_mel import (
 # Configuration
 # ==========================================
 
-ROOT = Path(__file__).resolve().parents[1]
+from scripts.project_paths import ROOT
 
 DATASET = ROOT / "dataset" / "processed"
 

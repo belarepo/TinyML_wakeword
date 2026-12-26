@@ -21,7 +21,7 @@ from scripts.features.mfcc_extractor import (
 # Configuration
 # ==========================================
 
-ROOT = Path(__file__).resolve().parents[1]
+from scripts.project_paths import ROOT
 
 INPUT_DIR = ROOT / "dataset" / "processed"
 

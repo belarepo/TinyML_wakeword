@@ -8,7 +8,7 @@ from scipy.io import wavfile
 # Configuration
 # ==========================================
 
-ROOT = Path(__file__).resolve().parents[1]
+from scripts.project_paths import ROOT
 
 RAW = ROOT / "dataset" / "raw"
 OUTPUT = ROOT / "dataset" / "processed"
