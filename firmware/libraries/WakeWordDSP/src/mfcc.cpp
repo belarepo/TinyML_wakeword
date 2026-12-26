@@ -161,10 +161,22 @@ void computeMelEnergies(
 ) {
     for (int m = 0; m < NUM_MEL_FILTERS; m++) {
 
+        const int start = MEL_STARTS[m];
+
+        const int begin = MEL_OFFSETS[m];
+        const int end = MEL_OFFSETS[m + 1];
+
+        const float* spectrum = power + start;
+
+        const float* weights =
+            MEL_COEFFICIENTS + begin;
+
+        const int count = end - begin;
+
         float energy = 0.0f;
 
-        for (int k = 0; k < FFT_BINS; k++) {
-            energy += power[k] * MEL_FILTERBANK[m][k];
+        for (int i = 0; i < count; i++) {
+            energy += spectrum[i] * weights[i];
         }
 
         mel[m] = energy;

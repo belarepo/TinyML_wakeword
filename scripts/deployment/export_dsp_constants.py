@@ -183,21 +183,114 @@ def export_array(name, array):
 
     return lines
 
+def create_sparse_mel(filters):
+
+    starts = []
+    offsets = [0]
+    coefficients = []
+
+    for row in filters:
+
+        indices = np.flatnonzero(row)
+
+        assert len(indices) > 0
+
+        start = int(indices[0])
+        end = int(indices[-1]) + 1
+
+        assert np.all(row[start:end] != 0)
+
+        starts.append(start)
+        coefficients.extend(row[start:end])
+        offsets.append(len(coefficients))
+
+    starts = np.asarray(starts, dtype=np.uint16)
+    offsets = np.asarray(offsets, dtype=np.uint16)
+    coefficients = np.asarray(
+        coefficients, dtype=np.float32
+    )
+
+    # Reconstruct and verify the original matrix.
+
+    reconstructed = np.zeros_like(filters)
+
+    for m in range(len(starts)):
+
+        start = int(starts[m])
+        a = int(offsets[m])
+        b = int(offsets[m + 1])
+
+        reconstructed[m, start:start + b - a] = (
+            coefficients[a:b]
+        )
+
+    assert np.array_equal(filters, reconstructed)
+
+    dense_bytes = filters.nbytes
+
+    sparse_bytes = (
+        starts.nbytes
+        + offsets.nbytes
+        + coefficients.nbytes
+    )
+
+    print("\n--- Sparse Mel Optimization ---")
+    print("Dense coefficients:", filters.size)
+    print("Sparse coefficients:", coefficients.size)
+    print("Dense memory:", dense_bytes, "bytes")
+    print("Sparse memory:", sparse_bytes, "bytes")
+
+    print(
+        f"Memory reduction: "
+        f"{1 - sparse_bytes / dense_bytes:.2%}"
+    )
+
+    print(
+        f"MAC reduction: "
+        f"{1 - coefficients.size / filters.size:.2%}"
+    )
+
+    print("Exact reconstruction: PASSED\n")
+
+    return starts, offsets, coefficients
+
+
+def export_uint16_array(name, values):
+
+    lines = [
+        f"static const uint16_t "
+        f"{name}[{len(values)}] = {{"
+    ]
+
+    for i in range(0, len(values), 12):
+
+        chunk = values[i:i + 12]
+
+        lines.append(
+            "    "
+            + ", ".join(str(int(v)) for v in chunk)
+            + ","
+        )
+
+    lines.extend(["};", ""])
+
+    return lines
 
 def main():
 
     hann = create_hann_window()
     mel = create_mel_filterbank()
+    starts, offsets, coefficients = create_sparse_mel(mel)
     dct = create_dct_matrix()
 
     scale, offset = load_normalization()
 
     constants = {
-        "HANN_WINDOW": hann,
-        "MEL_FILTERBANK": mel,
-        "DCT_MATRIX": dct,
-        "NORMALIZATION_SCALE": scale,
-        "NORMALIZATION_OFFSET": offset,
+    "HANN_WINDOW": hann,
+    "MEL_COEFFICIENTS": coefficients,
+    "DCT_MATRIX": dct,
+    "NORMALIZATION_SCALE": scale,
+    "NORMALIZATION_OFFSET": offset,
     }
 
     assert hann.shape == (480,)
@@ -245,6 +338,14 @@ def main():
 
         lines.extend(export_array(name, array))
 
+    lines.extend(
+    export_uint16_array("MEL_STARTS", starts)
+    )
+
+    lines.extend(
+    export_uint16_array("MEL_OFFSETS", offsets)
+    )
+
     lines.append("}  // namespace dsp")
     lines.append("")
 
@@ -255,9 +356,10 @@ def main():
         encoding="utf-8",
     )
 
-    total_bytes = sum(
-        array.nbytes
-        for array in constants.values()
+    total_bytes = (
+    sum(array.nbytes for array in constants.values())
+    + starts.nbytes
+    + offsets.nbytes
     )
 
     print("=" * 65)
