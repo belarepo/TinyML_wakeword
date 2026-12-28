@@ -25,15 +25,25 @@ constexpr int READ_FRAMES = 256;
 
 I2SClass I2S;
 
+// ==========================================
+// RGB LED configuration
+// ==========================================
+
+constexpr int RGB_LED_PIN = 48;
+constexpr uint8_t LED_BRIGHTNESS = 64;
+constexpr uint32_t LED_DURATION_MS = 1000;
+
+static bool ledActive = false;
+static uint32_t ledStartTime = 0;
 
 // ==========================================
 // Detection configuration
 // ==========================================
 
-constexpr float CONFIDENCE_THRESHOLD = 0.50f;
-constexpr int REQUIRED_DETECTIONS = 1;
+constexpr float CONFIDENCE_THRESHOLD = 0.90f;
+constexpr int REQUIRED_DETECTIONS = 2;
 
-constexpr uint32_t COOLDOWN_MS = 1500;
+constexpr uint32_t COOLDOWN_MS = 1000;
 
 constexpr int INPUT_SIZE = 637;
 constexpr int OUTPUT_SIZE = 3;
@@ -325,58 +335,70 @@ void computeProbabilities(float* probabilities) {
 // Wake-word decision
 // ==========================================
 
-void handleDetection(float confidence) {
+void activateLED() {
 
-    uint32_t now = millis();
+    rgbLedWrite(RGB_LED_PIN, 0, LED_BRIGHTNESS, 0);
 
-    if (
-        hasDetected &&
-        now - lastDetection < COOLDOWN_MS
-    ) {
-        consecutiveDetections = 0;
-        return;
-    }
+    ledStartTime = millis();
+    ledActive = true;
+}
 
-    if (confidence >= CONFIDENCE_THRESHOLD) {
 
-        consecutiveDetections++;
+void updateLED() {
 
-    } else {
+    if (ledActive &&
+        millis() - ledStartTime >= LED_DURATION_MS) {
 
-        consecutiveDetections = 0;
-    }
+        rgbLedWrite(RGB_LED_PIN, 0, 0, 0);
 
-    if (
-        consecutiveDetections >= REQUIRED_DETECTIONS
-    ) {
-
-        detectionCount++;
-
-        lastDetection = now;
-        hasDetected = true;
-
-        consecutiveDetections = 0;
-
-        Serial.println();
-        Serial.println("******************************");
-        Serial.println("     WAKE WORD DETECTED!");
-        Serial.println("            YES");
-        Serial.println("******************************");
-
-        Serial.printf(
-            "Confidence: %.2f%%\n",
-            confidence * 100.0f
-        );
-
-        Serial.printf(
-            "Detection count: %lu\n",
-            (unsigned long)detectionCount
-        );
-
-        Serial.println();
+        ledActive = false;
     }
 }
 
+void handleDetection(float confidence) {
+
+    if (confidence >= CONFIDENCE_THRESHOLD) {
+        consecutiveDetections++;
+    } else {
+        consecutiveDetections = 0;
+    }
+
+    if (consecutiveDetections >= REQUIRED_DETECTIONS) {
+
+        uint32_t now = millis();
+
+        if (!hasDetected ||
+            now - lastDetection >= COOLDOWN_MS) {
+
+            detectionCount++;
+
+            lastDetection = now;
+            hasDetected = true;
+
+            activateLED();
+
+            Serial.println();
+            Serial.println("******************************");
+            Serial.println("     WAKE WORD DETECTED!");
+            Serial.println("            YES");
+            Serial.println("******************************");
+
+            Serial.printf(
+                "Confidence: %.2f%%\n",
+                confidence * 100.0f
+            );
+
+            Serial.printf(
+                "Detection count: %lu\n",
+                (unsigned long)detectionCount
+            );
+
+            Serial.println("LED: GREEN");
+        }
+
+        consecutiveDetections = 0;
+    }
+}
 
 // ==========================================
 // Audio level monitoring
@@ -409,6 +431,9 @@ void setup() {
     Serial.begin(115200);
     delay(2000);
 
+    // Initialize RGB LED in OFF state
+    rgbLedWrite(RGB_LED_PIN, 0, 0, 0);
+
     Serial.println();
     Serial.println("ESP32-S3 LIVE WAKE WORD DETECTOR");
     Serial.println("================================");
@@ -439,6 +464,8 @@ void setup() {
 // ==========================================
 
 void loop() {
+
+    updateLED();
 
     if (!updateAudioWindow()) {
 
